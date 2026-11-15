@@ -59,13 +59,13 @@ class AccountStore {
     await p.setString(_adminHashKey, passwordHash(password));
   }
 
-  static Future<String?> login(String id, String password) async {
+  static Future<Map<String, dynamic>?> login(String id, String password) async {
     final p = await SharedPreferences.getInstance();
     if (id == p.getString(_adminIdKey) &&
-        passwordHash(password) == p.getString(_adminHashKey)) return 'مدیر';
+        passwordHash(password) == p.getString(_adminHashKey)) return {'name': 'مدیر', 'isAdmin': true};
     for (final user in await players()) {
       if (user['id'] == id && user['hash'] == passwordHash(password)) {
-        return user['name'] as String;
+        return {'name': user['name'] as String, 'isAdmin': false};
       }
     }
     return null;
@@ -117,20 +117,21 @@ class _LoginPageState extends State<LoginPage> {
     setState(() { loading = true; error = null; });
     if (setup) {
       await AccountStore.createAdmin(id.text.trim(), password.text);
+      await LocalData.load();
       if (!mounted) return;
       Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) =>
         const AppHome(name: 'مدیر', isAdmin: true)));
       return;
     }
-    final name = await AccountStore.login(id.text.trim(), password.text);
+    final account = await AccountStore.login(id.text.trim(), password.text);
     if (!mounted) return;
-    if (name == null) {
+    if (account == null) {
       setState(() { loading = false; error = 'کد ملی یا رمز عبور اشتباه است.'; });
       return;
     }
     await LocalData.load();
     Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) =>
-      AppHome(name: name, isAdmin: name == 'مدیر')));
+      AppHome(name: account['name'] as String, isAdmin: account['isAdmin'] as bool)));
   }
 
   @override
