@@ -155,6 +155,7 @@ class _AppHomeState extends State<AppHome> {
           ),
         );
       }),
+    ),
     const SizedBox(height: 12),
     const Card(child: Padding(padding: EdgeInsets.all(16), child: Text('نسخه محلی: اطلاعات روی همین گوشی ذخیره می‌شود. برای استفاده آنلاین باید سرور متصل شود.'))),
   ]);
