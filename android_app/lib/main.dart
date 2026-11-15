@@ -139,13 +139,22 @@ class _AppHomeState extends State<AppHome> {
     GridView.count(
       shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), crossAxisCount: 2,
       crossAxisSpacing: 10, mainAxisSpacing: 10, childAspectRatio: 1.25,
-      children: List.generate(6, (i) => Card(child: InkWell(
-        borderRadius: BorderRadius.circular(16), onTap: () => setState(() => selected = i + 1),
-        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Icon(icons[i + 1], color: green, size: 32), const SizedBox(height: 8),
-          Text(keys[i + 1], style: const TextStyle(fontWeight: FontWeight.bold)),
-        ]),
-      ))),
+      children: List.generate(6, (i) {
+        return Card(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: () => setState(() => selected = i + 1),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icons[i + 1], color: green, size: 32),
+                const SizedBox(height: 8),
+                Text(keys[i + 1], style: const TextStyle(fontWeight: FontWeight.bold)),
+              ],
+            ),
+          ),
+        );
+      }),
     const SizedBox(height: 12),
     const Card(child: Padding(padding: EdgeInsets.all(16), child: Text('نسخه محلی: اطلاعات روی همین گوشی ذخیره می‌شود. برای استفاده آنلاین باید سرور متصل شود.'))),
   ]);
