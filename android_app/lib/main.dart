@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -10,22 +12,19 @@ void main() => runApp(const SenSportApp());
 class SenSportApp extends StatelessWidget {
   const SenSportApp({super.key});
   @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'SenSport',
-      debugShowCheckedModeBanner: false,
-      locale: const Locale('fa'),
-      supportedLocales: const [Locale('fa'), Locale('en')],
-      localizationsDelegates: const [
-        GlobalMaterialLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-      ],
-      theme: ThemeData(useMaterial3: true, colorScheme: ColorScheme.fromSeed(seedColor: green)),
-      home: const Directionality(textDirection: TextDirection.rtl, child: LoginPage()),
-    );
-  }
+  Widget build(BuildContext context) => MaterialApp(
+    title: 'SenSport', debugShowCheckedModeBanner: false,
+    locale: const Locale('fa'), supportedLocales: const [Locale('fa'), Locale('en')],
+    localizationsDelegates: const [
+      GlobalMaterialLocalizations.delegate, GlobalWidgetsLocalizations.delegate,
+      GlobalCupertinoLocalizations.delegate,
+    ],
+    theme: ThemeData(useMaterial3: true, colorScheme: ColorScheme.fromSeed(seedColor: green)),
+    home: const Directionality(textDirection: TextDirection.rtl, child: LoginPage()),
+  );
 }
+
+String passwordHash(String value) => sha256.convert(utf8.encode(value)).toString();
 
 class LocalData {
   static final Map<String, List<String>> data = {
@@ -44,74 +43,145 @@ class LocalData {
   }
 }
 
+class AccountStore {
+  static const _playersKey = 'sensport_players_v1';
+  static const _adminIdKey = 'sensport_admin_id_v1';
+  static const _adminHashKey = 'sensport_admin_hash_v1';
+
+  static Future<bool> hasAdmin() async {
+    final p = await SharedPreferences.getInstance();
+    return p.containsKey(_adminIdKey) && p.containsKey(_adminHashKey);
+  }
+
+  static Future<void> createAdmin(String id, String password) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_adminIdKey, id);
+    await p.setString(_adminHashKey, passwordHash(password));
+  }
+
+  static Future<String?> login(String id, String password) async {
+    final p = await SharedPreferences.getInstance();
+    if (id == p.getString(_adminIdKey) &&
+        passwordHash(password) == p.getString(_adminHashKey)) return 'مدیر';
+    for (final user in await players()) {
+      if (user['id'] == id && user['hash'] == passwordHash(password)) {
+        return user['name'] as String;
+      }
+    }
+    return null;
+  }
+
+  static Future<List<Map<String, dynamic>>> players() async {
+    final p = await SharedPreferences.getInstance();
+    final raw = p.getString(_playersKey);
+    if (raw == null) return [];
+    return (jsonDecode(raw) as List).map((e) => Map<String, dynamic>.from(e)).toList();
+  }
+
+  static Future<void> savePlayers(List<Map<String, dynamic>> users) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_playersKey, jsonEncode(users));
+  }
+}
+
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
   @override
   State<LoginPage> createState() => _LoginPageState();
 }
+
 class _LoginPageState extends State<LoginPage> {
-  final name = TextEditingController();
-  bool coach = false, loading = false;
-  Future<void> enter() async {
-    setState(() => loading = true);
-    await LocalData.load();
-    if (!mounted) return;
-    Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => AppHome(
-      name: name.text.trim().isEmpty ? (coach ? 'مربی' : 'بازیکن') : name.text.trim(),
-      coach: coach,
-    )));
-  }
+  final id = TextEditingController();
+  final password = TextEditingController();
+  bool loading = true, setup = false, obscure = true;
+  String? error;
+
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: navy,
-      body: Center(child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Card(child: Padding(padding: const EdgeInsets.all(24), child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.sports_soccer, color: green, size: 64),
-            const Text('SenSport', style: TextStyle(fontSize: 30, fontWeight: FontWeight.bold, color: navy)),
-            const Text('سامانه مدیریت ورزش و تمرین'),
-            const SizedBox(height: 22),
-            TextField(controller: name, decoration: const InputDecoration(labelText: 'نام شما', prefixIcon: Icon(Icons.person))),
-            const SizedBox(height: 16),
-            SegmentedButton<bool>(
-              segments: const [
-                ButtonSegment(value: false, label: Text('بازیکن'), icon: Icon(Icons.person)),
-                ButtonSegment(value: true, label: Text('مربی'), icon: Icon(Icons.sports)),
-              ],
-              selected: {coach}, onSelectionChanged: (s) => setState(() => coach = s.first),
-            ),
-            const SizedBox(height: 22),
-            SizedBox(width: double.infinity, child: FilledButton(
-              onPressed: loading ? null : enter,
-              child: Text(loading ? 'لطفاً صبر کنید' : 'ورود به برنامه'),
-            )),
-          ],
-        ))),
-      )),
-    );
+  void initState() {
+    super.initState();
+    _checkSetup();
   }
+
+  Future<void> _checkSetup() async {
+    final exists = await AccountStore.hasAdmin();
+    if (!mounted) return;
+    setState(() { setup = !exists; loading = false; });
+  }
+
+  Future<void> _submit() async {
+    FocusScope.of(context).unfocus();
+    if (id.text.trim().length != 10 || password.text.length < 6) {
+      setState(() => error = 'کد ملی باید ۱۰ رقم و رمز عبور حداقل ۶ کاراکتر باشد.');
+      return;
+    }
+    setState(() { loading = true; error = null; });
+    if (setup) {
+      await AccountStore.createAdmin(id.text.trim(), password.text);
+      if (!mounted) return;
+      Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) =>
+        const AppHome(name: 'مدیر', isAdmin: true)));
+      return;
+    }
+    final name = await AccountStore.login(id.text.trim(), password.text);
+    if (!mounted) return;
+    if (name == null) {
+      setState(() { loading = false; error = 'کد ملی یا رمز عبور اشتباه است.'; });
+      return;
+    }
+    await LocalData.load();
+    Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) =>
+      AppHome(name: name, isAdmin: name == 'مدیر')));
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: navy,
+    body: Center(child: SingleChildScrollView(padding: const EdgeInsets.all(24),
+      child: Card(child: Padding(padding: const EdgeInsets.all(24), child: Column(
+        mainAxisSize: MainAxisSize.min, children: [
+          const Icon(Icons.sports_soccer, color: green, size: 64),
+          const Text('SenSport', style: TextStyle(fontSize: 30, fontWeight: FontWeight.bold, color: navy)),
+          Text(setup ? 'ساخت حساب مدیر اصلی' : 'ورود با کد ملی و رمز عبور'),
+          if (setup) const Padding(padding: EdgeInsets.only(top: 12),
+            child: Text('این مرحله فقط یک بار، در اولین اجرای برنامه انجام می‌شود.')),
+          const SizedBox(height: 20),
+          TextField(controller: id, keyboardType: TextInputType.number, maxLength: 10,
+            decoration: const InputDecoration(labelText: 'کد ملی', prefixIcon: Icon(Icons.badge))),
+          TextField(controller: password, obscureText: obscure,
+            decoration: InputDecoration(labelText: 'رمز عبور', prefixIcon: const Icon(Icons.lock),
+              suffixIcon: IconButton(icon: Icon(obscure ? Icons.visibility : Icons.visibility_off),
+                onPressed: () => setState(() => obscure = !obscure)))),
+          if (error != null) Padding(padding: const EdgeInsets.only(top: 12),
+            child: Text(error!, style: const TextStyle(color: Colors.red))),
+          const SizedBox(height: 20),
+          SizedBox(width: double.infinity, child: FilledButton(
+            onPressed: loading ? null : _submit,
+            child: Text(loading ? 'لطفاً صبر کنید' : setup ? 'ساخت حساب مدیر' : 'ورود به برنامه'))),
+        ],
+      )))),
+  );
 }
 
 class AppHome extends StatefulWidget {
   final String name;
-  final bool coach;
-  const AppHome({super.key, required this.name, required this.coach});
+  final bool isAdmin;
+  const AppHome({super.key, required this.name, required this.isAdmin});
   @override
   State<AppHome> createState() => _AppHomeState();
 }
+
 class _AppHomeState extends State<AppHome> {
   int selected = 0;
   final keys = ['خانه', 'تمرین‌ها', 'حضور و غیاب', 'شهریه و رسید', 'پیام‌ها', 'پیشرفت', 'پرونده بازیکنان'];
-  final icons = [Icons.home, Icons.calendar_month, Icons.fact_check, Icons.receipt_long, Icons.chat, Icons.insights, Icons.folder];
+  final icons = [Icons.home, Icons.calendar_month, Icons.fact_check, Icons.receipt_long,
+    Icons.chat, Icons.insights, Icons.folder];
 
   Future<void> addItem(String key) async {
     final ctrl = TextEditingController();
     await showDialog<void>(context: context, builder: (ctx) => AlertDialog(
       title: Text('ثبت در $key'),
-      content: TextField(controller: ctrl, autofocus: true, maxLines: 3, decoration: const InputDecoration(hintText: 'عنوان یا توضیحات...')),
+      content: TextField(controller: ctrl, autofocus: true, maxLines: 3,
+        decoration: const InputDecoration(hintText: 'عنوان یا توضیحات...')),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('لغو')),
         FilledButton(onPressed: () {
@@ -123,82 +193,170 @@ class _AppHomeState extends State<AppHome> {
     ));
   }
 
+  Future<void> managePlayers() async {
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => const PlayersPage()));
+    if (mounted) setState(() {});
+  }
+
   Widget dashboard() => ListView(padding: const EdgeInsets.all(16), children: [
-    Container(
-      padding: const EdgeInsets.all(20),
+    Container(padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(color: navy, borderRadius: BorderRadius.circular(20)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('سلام ${widget.name} 👋', style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
-        Text(widget.coach ? 'پنل مربی' : 'پنل بازیکن', style: const TextStyle(color: green, fontSize: 16)),
+        Text(widget.isAdmin ? 'پنل مدیریت کامل' : 'پنل بازیکن', style: const TextStyle(color: green, fontSize: 16)),
         const SizedBox(height: 14),
-        Text('تمرین‌ها: ${LocalData.data['تمرین‌ها']!.length}  |  پیام‌ها: ${LocalData.data['پیام‌ها']!.length}', style: const TextStyle(color: Colors.white)),
-      ]),
-    ),
+        Text('تمرین‌ها: ${LocalData.data['تمرین‌ها']!.length}  |  پیام‌ها: ${LocalData.data['پیام‌ها']!.length}',
+          style: const TextStyle(color: Colors.white)),
+      ])),
     const SizedBox(height: 18),
-    GridView.count(
-      shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), crossAxisCount: 2,
-      crossAxisSpacing: 10, mainAxisSpacing: 10, childAspectRatio: 1.25,
-      children: List.generate(6, (i) {
-        return Card(
-          child: InkWell(
-            borderRadius: BorderRadius.circular(16),
-            onTap: () => setState(() => selected = i + 1),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(icons[i + 1], color: green, size: 32),
-                const SizedBox(height: 8),
-                Text(keys[i + 1], style: const TextStyle(fontWeight: FontWeight.bold)),
-              ],
-            ),
-          ),
-        );
-      }),
-    ),
+    GridView.count(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
+      crossAxisCount: 2, crossAxisSpacing: 10, mainAxisSpacing: 10, childAspectRatio: 1.25,
+      children: List.generate(6, (i) => Card(child: InkWell(
+        borderRadius: BorderRadius.circular(16), onTap: () => setState(() => selected = i + 1),
+        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Icon(icons[i + 1], color: green, size: 32), const SizedBox(height: 8),
+          Text(keys[i + 1], style: const TextStyle(fontWeight: FontWeight.bold)),
+        ]))))),
+    if (widget.isAdmin) Card(child: ListTile(leading: const Icon(Icons.people, color: green),
+      title: const Text('مدیریت بازیکنان'), subtitle: const Text('افزودن بازیکن و تعیین یا تغییر رمز'),
+      trailing: const Icon(Icons.chevron_left), onTap: managePlayers)),
     const SizedBox(height: 12),
-    const Card(child: Padding(padding: EdgeInsets.all(16), child: Text('نسخه محلی: اطلاعات روی همین گوشی ذخیره می‌شود. برای استفاده آنلاین باید سرور متصل شود.'))),
+    const Card(child: Padding(padding: EdgeInsets.all(16),
+      child: Text('اطلاعات این نسخه روی همین گوشی ذخیره می‌شود. برای استفاده هم‌زمان مدیر و بازیکنان در گوشی‌های مختلف، اتصال به سرور لازم است.'))),
   ]);
 
   Widget module(String key) => Column(children: [
-    Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12), child: Row(children: [
-      Expanded(child: Text(key, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
-      FilledButton.icon(onPressed: () => addItem(key), icon: const Icon(Icons.add), label: const Text('ثبت جدید')),
-    ])),
+    Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: Row(children: [
+        Expanded(child: Text(key, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
+        if (widget.isAdmin) FilledButton.icon(onPressed: () => addItem(key),
+          icon: const Icon(Icons.add), label: const Text('ثبت جدید')),
+      ])),
     Expanded(child: LocalData.data[key]!.isEmpty
-      ? const Center(child: Text('هنوز اطلاعاتی ثبت نشده؛ دکمه ثبت جدید را بزنید.'))
-      : ListView.builder(
-        itemCount: LocalData.data[key]!.length,
-        itemBuilder: (ctx, i) => Card(child: ListTile(
-          leading: Icon(icons[keys.indexOf(key)], color: green),
+      ? const Center(child: Text('هنوز اطلاعاتی ثبت نشده است.'))
+      : ListView.builder(itemCount: LocalData.data[key]!.length, itemBuilder: (ctx, i) => Card(
+        child: ListTile(leading: Icon(icons[keys.indexOf(key)], color: green),
           title: Text(LocalData.data[key]![i]),
-          trailing: IconButton(icon: const Icon(Icons.delete_outline), onPressed: () {
+          trailing: widget.isAdmin ? IconButton(icon: const Icon(Icons.delete_outline), onPressed: () {
             setState(() => LocalData.data[key]!.removeAt(i)); LocalData.save(key);
-          }),
-        )),
-      )),
+          }) : null,
+        )))),
   ]);
 
   @override
   Widget build(BuildContext context) {
     final body = selected == 0 ? dashboard() : module(keys[selected]);
     return Directionality(textDirection: TextDirection.rtl, child: Scaffold(
-      appBar: AppBar(
-        backgroundColor: navy, foregroundColor: Colors.white,
-        title: Text('SenSport • ${widget.coach ? 'مربی' : 'بازیکن'}'),
-        actions: [IconButton(tooltip: 'خروج', onPressed: () => Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const LoginPage())), icon: const Icon(Icons.logout))],
-      ),
+      appBar: AppBar(backgroundColor: navy, foregroundColor: Colors.white,
+        title: Text('SenSport • ${widget.isAdmin ? 'مدیر' : 'بازیکن'}'),
+        actions: [
+          if (widget.isAdmin) IconButton(tooltip: 'مدیریت بازیکنان',
+            onPressed: managePlayers, icon: const Icon(Icons.people)),
+          IconButton(tooltip: 'خروج', onPressed: () => Navigator.pushReplacement(context,
+            MaterialPageRoute(builder: (_) => const LoginPage())), icon: const Icon(Icons.logout)),
+        ]),
       body: body,
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: selected < 4 ? selected : 0,
+      bottomNavigationBar: NavigationBar(selectedIndex: selected < 4 ? selected : 0,
         onDestinationSelected: (v) => setState(() => selected = v),
         destinations: const [
           NavigationDestination(icon: Icon(Icons.home), label: 'خانه'),
           NavigationDestination(icon: Icon(Icons.calendar_month), label: 'تمرین'),
           NavigationDestination(icon: Icon(Icons.fact_check), label: 'حضور'),
           NavigationDestination(icon: Icon(Icons.receipt), label: 'مالی'),
-        ],
-      ),
+        ]),
     ));
   }
+}
+
+class PlayersPage extends StatefulWidget {
+  const PlayersPage({super.key});
+  @override
+  State<PlayersPage> createState() => _PlayersPageState();
+}
+
+class _PlayersPageState extends State<PlayersPage> {
+  List<Map<String, dynamic>> users = [];
+  @override
+  void initState() { super.initState(); _load(); }
+  Future<void> _load() async {
+    final result = await AccountStore.players();
+    if (mounted) setState(() => users = result);
+  }
+
+  Future<void> editPlayer({Map<String, dynamic>? existing, int? index}) async {
+    final name = TextEditingController(text: existing?['name'] as String? ?? '');
+    final id = TextEditingController(text: existing?['id'] as String? ?? '');
+    final pass = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: Text(existing == null ? 'افزودن بازیکن' : 'ویرایش بازیکن'),
+      content: Form(key: formKey, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextFormField(controller: name, decoration: const InputDecoration(labelText: 'نام بازیکن'),
+          validator: (v) => (v == null || v.trim().isEmpty) ? 'نام را وارد کنید' : null),
+        TextFormField(controller: id, keyboardType: TextInputType.number, maxLength: 10,
+          decoration: const InputDecoration(labelText: 'کد ملی'),
+          validator: (v) => (v == null || v.trim().length != 10) ? 'کد ملی باید ۱۰ رقم باشد' : null),
+        TextFormField(controller: pass, obscureText: true,
+          decoration: InputDecoration(labelText: existing == null ? 'رمز عبور (حداقل ۶ کاراکتر)' : 'رمز جدید (برای تغییر رمز پر کنید)'),
+          validator: (v) => existing == null && (v == null || v.length < 6)
+            ? 'رمز باید حداقل ۶ کاراکتر باشد' : (v != null && v.isNotEmpty && v.length < 6 ? 'رمز کوتاه است' : null)),
+      ]))),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('انصراف')),
+        FilledButton(onPressed: () {
+          if (formKey.currentState!.validate()) Navigator.pop(ctx, true);
+        }, child: const Text('ذخیره')),
+      ],
+    ));
+    if (ok != true) return;
+    final nationalId = id.text.trim();
+    if (users.asMap().entries.any((e) => e.key != index && e.value['id'] == nationalId)) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('این کد ملی قبلاً ثبت شده است.')));
+      return;
+    }
+    final record = <String, dynamic>{
+      'name': name.text.trim(), 'id': nationalId,
+      'hash': pass.text.isNotEmpty ? passwordHash(pass.text) : (existing?['hash'] ?? ''),
+    };
+    if (index == null) { users.add(record); } else { users[index] = record; }
+    await AccountStore.savePlayers(users);
+    if (mounted) setState(() {});
+  }
+
+  Future<void> deletePlayer(int index) async {
+    final yes = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('حذف بازیکن؟'),
+      content: Text('حساب ${users[index]['name']} حذف شود؟'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('لغو')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('حذف')),
+      ],
+    ));
+    if (yes == true) {
+      users.removeAt(index); await AccountStore.savePlayers(users);
+      if (mounted) setState(() {});
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('مدیریت بازیکنان'), backgroundColor: navy, foregroundColor: Colors.white),
+    floatingActionButton: FloatingActionButton.extended(onPressed: () => editPlayer(),
+      icon: const Icon(Icons.person_add), label: const Text('افزودن بازیکن')),
+    body: users.isEmpty ? const Center(child: Text('هنوز بازیکنی ثبت نشده است.'))
+      : ListView.builder(padding: const EdgeInsets.only(bottom: 90), itemCount: users.length,
+        itemBuilder: (ctx, i) => Card(child: ListTile(
+          leading: const CircleAvatar(child: Icon(Icons.person)),
+          title: Text(users[i]['name'] as String),
+          subtitle: Text('کد ملی: ${users[i]['id']}'),
+          trailing: PopupMenuButton<String>(onSelected: (v) {
+            if (v == 'edit') editPlayer(existing: users[i], index: i);
+            if (v == 'delete') deletePlayer(i);
+          }, itemBuilder: (_) => const [
+            PopupMenuItem(value: 'edit', child: Text('ویرایش و تغییر رمز')),
+            PopupMenuItem(value: 'delete', child: Text('حذف بازیکن')),
+          ]),
+        ))),
+  );
 }
