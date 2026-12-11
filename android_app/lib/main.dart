@@ -93,7 +93,7 @@ class LoginPage extends StatefulWidget {
 class _LoginPageState extends State<LoginPage> {
   final id = TextEditingController();
   final password = TextEditingController();
-  bool loading = true, setup = false, obscure = true;
+  bool loading = true, setup = false, obscure = true, loginAsAdmin = false;
   String? error;
 
   @override
@@ -125,8 +125,8 @@ class _LoginPageState extends State<LoginPage> {
     }
     final account = await AccountStore.login(id.text.trim(), password.text);
     if (!mounted) return;
-    if (account == null) {
-      setState(() { loading = false; error = 'کد ملی یا رمز عبور اشتباه است.'; });
+    if (account == null || (account['isAdmin'] as bool) != loginAsAdmin) {
+      setState(() { loading = false; error = 'نوع حساب، کد ملی یا رمز عبور صحیح نیست.'; });
       return;
     }
     await LocalData.load();
@@ -136,30 +136,106 @@ class _LoginPageState extends State<LoginPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: navy,
-    body: Center(child: SingleChildScrollView(padding: const EdgeInsets.all(24),
-      child: Card(child: Padding(padding: const EdgeInsets.all(24), child: Column(
-        mainAxisSize: MainAxisSize.min, children: [
-          const Icon(Icons.sports_soccer, color: green, size: 64),
-          const Text('SenSport', style: TextStyle(fontSize: 30, fontWeight: FontWeight.bold, color: navy)),
-          Text(setup ? 'ساخت حساب مدیر اصلی' : 'ورود با کد ملی و رمز عبور'),
-          if (setup) const Padding(padding: EdgeInsets.only(top: 12),
-            child: Text('این مرحله فقط یک بار، در اولین اجرای برنامه انجام می‌شود.')),
-          const SizedBox(height: 20),
-          TextField(controller: id, keyboardType: TextInputType.number, maxLength: 10,
-            decoration: const InputDecoration(labelText: 'کد ملی', prefixIcon: Icon(Icons.badge))),
-          TextField(controller: password, obscureText: obscure,
-            decoration: InputDecoration(labelText: 'رمز عبور', prefixIcon: const Icon(Icons.lock),
-              suffixIcon: IconButton(icon: Icon(obscure ? Icons.visibility : Icons.visibility_off),
-                onPressed: () => setState(() => obscure = !obscure)))),
-          if (error != null) Padding(padding: const EdgeInsets.only(top: 12),
-            child: Text(error!, style: const TextStyle(color: Colors.red))),
-          const SizedBox(height: 20),
-          SizedBox(width: double.infinity, child: FilledButton(
-            onPressed: loading ? null : _submit,
-            child: Text(loading ? 'لطفاً صبر کنید' : setup ? 'ساخت حساب مدیر' : 'ورود به برنامه'))),
-        ],
-      )))),
+    backgroundColor: const Color(0xFF0B1D36),
+    body: Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter, end: Alignment.bottomCenter,
+          colors: [Color(0xFF07172D), Color(0xFF12345A)],
+        ),
+      ),
+      child: SafeArea(child: Center(child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Container(
+              width: 112, height: 112,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: const Color(0xFFFFC928),
+                border: Border.all(color: Colors.white, width: 4),
+                boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 18, offset: Offset(0, 8))],
+              ),
+              child: const Icon(Icons.sports_soccer, size: 70, color: Color(0xFF0B2C58)),
+            ),
+            const SizedBox(height: 18),
+            const Text('SEN SPORT', style: TextStyle(
+              color: Color(0xFFFFD02F), fontSize: 34, fontWeight: FontWeight.w900, letterSpacing: 1.2)),
+            const SizedBox(height: 8),
+            Text(setup ? 'ساخت حساب مدیر اصلی' : 'ورود به حساب تیم یا بازیکن',
+              style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 18),
+            const Text('مدیریت هوشمند بازیکنان و برنامه‌های فوتبال',
+              textAlign: TextAlign.center, style: TextStyle(color: Color(0xFFB7C7DA), fontSize: 15)),
+            const SizedBox(height: 30),
+            if (!setup) Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              decoration: BoxDecoration(
+                color: const Color(0xFF07182D),
+                border: Border.all(color: const Color(0xFF385575)),
+                borderRadius: BorderRadius.circular(13),
+              ),
+              child: DropdownButtonHideUnderline(child: DropdownButton<bool>(
+                value: loginAsAdmin, isExpanded: true, dropdownColor: const Color(0xFF102947),
+                iconEnabledColor: Colors.white,
+                style: const TextStyle(color: Colors.white, fontSize: 16),
+                items: const [
+                  DropdownMenuItem(value: false, child: Text('ورود بازیکن')),
+                  DropdownMenuItem(value: true, child: Text('ورود مدیر')),
+                ],
+                onChanged: loading ? null : (v) => setState(() { loginAsAdmin = v ?? false; error = null; }),
+              )),
+            ),
+            if (setup) const Padding(padding: EdgeInsets.only(bottom: 12),
+              child: Text('برای شروع، کد ملی و رمز مدیر اصلی را تعیین کنید.',
+                textAlign: TextAlign.center, style: TextStyle(color: Color(0xFFB7C7DA)))),
+            const SizedBox(height: 16),
+            TextField(
+              controller: id, keyboardType: TextInputType.number, maxLength: 10,
+              style: const TextStyle(color: Colors.white),
+              decoration: InputDecoration(
+                counterText: '', hintText: 'نام کاربری / کد ملی',
+                hintStyle: const TextStyle(color: Color(0xFF8798AC)),
+                filled: true, fillColor: const Color(0xFF07182D),
+                prefixIcon: const Icon(Icons.person_outline, color: Color(0xFFB7C7DA)),
+                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(13), borderSide: const BorderSide(color: Color(0xFF385575))),
+                focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(13), borderSide: const BorderSide(color: Color(0xFF1687E8), width: 2)),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: password, obscureText: obscure,
+              style: const TextStyle(color: Colors.white),
+              decoration: InputDecoration(
+                hintText: 'رمز عبور', hintStyle: const TextStyle(color: Color(0xFF8798AC)),
+                filled: true, fillColor: const Color(0xFF07182D),
+                prefixIcon: const Icon(Icons.lock_outline, color: Color(0xFFB7C7DA)),
+                suffixIcon: IconButton(icon: Icon(obscure ? Icons.visibility : Icons.visibility_off, color: const Color(0xFFB7C7DA)),
+                  onPressed: () => setState(() => obscure = !obscure)),
+                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(13), borderSide: const BorderSide(color: Color(0xFF385575))),
+                focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(13), borderSide: const BorderSide(color: Color(0xFF1687E8), width: 2)),
+              ),
+            ),
+            if (error != null) Padding(padding: const EdgeInsets.only(top: 14),
+              child: Text(error!, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFFFF8B8B)))),
+            const SizedBox(height: 24),
+            SizedBox(width: double.infinity, height: 58, child: FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFF087FE5), foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+              ),
+              onPressed: loading ? null : _submit,
+              child: Text(loading ? 'لطفاً صبر کنید' : setup ? 'ساخت حساب مدیر' : 'ورود به نرم‌افزار',
+                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+            )),
+            const SizedBox(height: 22),
+            const Text('SEN SPORT  •  مدیریت هوشمند باشگاه',
+              textAlign: TextAlign.center, style: TextStyle(color: Color(0xFF91A8C2), fontSize: 13)),
+          ]),
+        ),
+      ))),
+    ),
   );
 }
 
