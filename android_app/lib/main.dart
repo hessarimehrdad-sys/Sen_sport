@@ -28,8 +28,11 @@ String passwordHash(String value) => sha256.convert(utf8.encode(value)).toString
 
 class LocalData {
   static final Map<String, List<String>> data = {
-    'تمرین‌ها': ['تمرین تاکتیکی • دوشنبه ۱۸:۰۰', 'تمرین بدنسازی • چهارشنبه ۱۷:۳۰'],
-    'حضور و غیاب': [], 'شهریه و رسید': [], 'پیام‌ها': [], 'پیشرفت': [], 'پرونده بازیکنان': [],
+    'حضور و غیاب': [], 'برنامه فعالیت روزانه': [], 'ثبت فعالیت روزانه': [],
+    'گزارش روزانه': [], 'شهریه': [], 'برنامه سالانه': [],
+    'پروفایل بازیکنان': [], 'ثبت نام بازیکن': [], 'گزارش حضور و غیاب': [],
+    'دریافت برنامه روزانه': [], 'گزارش فعالیت روزانه': [], 'پروفایل من': [],
+    'پیام‌ها': [],
   };
   static Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -248,22 +251,41 @@ class AppHome extends StatefulWidget {
 }
 
 class _AppHomeState extends State<AppHome> {
-  int selected = 0;
-  final keys = ['خانه', 'تمرین‌ها', 'حضور و غیاب', 'شهریه و رسید', 'پیام‌ها', 'پیشرفت', 'پرونده بازیکنان'];
-  final icons = [Icons.home, Icons.calendar_month, Icons.fact_check, Icons.receipt_long,
-    Icons.chat, Icons.insights, Icons.folder];
+  String selected = 'خانه';
+  static const managerItems = <Map<String, dynamic>>[
+    {'title':'حضور و غیاب','icon':Icons.fact_check},
+    {'title':'برنامه فعالیت روزانه','icon':Icons.today},
+    {'title':'ثبت فعالیت روزانه','icon':Icons.edit_note},
+    {'title':'گزارش روزانه','icon':Icons.analytics},
+    {'title':'شهریه','icon':Icons.receipt_long},
+    {'title':'برنامه سالانه','icon':Icons.calendar_month},
+    {'title':'پروفایل بازیکنان','icon':Icons.groups},
+    {'title':'ثبت نام بازیکن','icon':Icons.person_add_alt_1},
+  ];
+  static const playerItems = <Map<String, dynamic>>[
+    {'title':'گزارش حضور و غیاب','icon':Icons.fact_check},
+    {'title':'دریافت برنامه روزانه','icon':Icons.today},
+    {'title':'گزارش فعالیت روزانه','icon':Icons.analytics},
+    {'title':'شهریه','icon':Icons.receipt_long},
+    {'title':'برنامه سالانه','icon':Icons.calendar_month},
+    {'title':'پروفایل من','icon':Icons.account_circle},
+  ];
+  List<Map<String, dynamic>> get items => widget.isAdmin ? managerItems : playerItems;
 
   Future<void> addItem(String key) async {
     final ctrl = TextEditingController();
     await showDialog<void>(context: context, builder: (ctx) => AlertDialog(
       title: Text('ثبت در $key'),
-      content: TextField(controller: ctrl, autofocus: true, maxLines: 3,
-        decoration: const InputDecoration(hintText: 'عنوان یا توضیحات...')),
+      content: TextField(controller: ctrl, autofocus: true, maxLines: 4,
+        decoration: const InputDecoration(hintText: 'عنوان یا توضیحات را وارد کنید...')),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('لغو')),
         FilledButton(onPressed: () {
           final value = ctrl.text.trim();
-          if (value.isNotEmpty) { setState(() => LocalData.data[key]!.insert(0, value)); LocalData.save(key); }
+          if (value.isNotEmpty) {
+            setState(() => LocalData.data[key]!.insert(0, value));
+            LocalData.save(key);
+          }
           Navigator.pop(ctx);
         }, child: const Text('ذخیره')),
       ],
@@ -275,73 +297,152 @@ class _AppHomeState extends State<AppHome> {
     if (mounted) setState(() {});
   }
 
-  Widget dashboard() => ListView(padding: const EdgeInsets.all(16), children: [
-    Container(padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(color: navy, borderRadius: BorderRadius.circular(20)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('سلام ${widget.name} 👋', style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold)),
-        const SizedBox(height: 8),
-        Text(widget.isAdmin ? 'پنل مدیریت کامل' : 'پنل بازیکن', style: const TextStyle(color: green, fontSize: 16)),
-        const SizedBox(height: 14),
-        Text('تمرین‌ها: ${LocalData.data['تمرین‌ها']!.length}  |  پیام‌ها: ${LocalData.data['پیام‌ها']!.length}',
-          style: const TextStyle(color: Colors.white)),
-      ])),
-    const SizedBox(height: 18),
-    GridView.count(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
-      crossAxisCount: 2, crossAxisSpacing: 10, mainAxisSpacing: 10, childAspectRatio: 1.25,
-      children: List.generate(6, (i) => Card(child: InkWell(
-        borderRadius: BorderRadius.circular(16), onTap: () => setState(() => selected = i + 1),
-        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Icon(icons[i + 1], color: green, size: 32), const SizedBox(height: 8),
-          Text(keys[i + 1], style: const TextStyle(fontWeight: FontWeight.bold)),
-        ]))))),
-    if (widget.isAdmin) Card(child: ListTile(leading: const Icon(Icons.people, color: green),
-      title: const Text('مدیریت بازیکنان'), subtitle: const Text('افزودن بازیکن و تعیین یا تغییر رمز'),
-      trailing: const Icon(Icons.chevron_left), onTap: managePlayers)),
-    const SizedBox(height: 12),
-    const Card(child: Padding(padding: EdgeInsets.all(16),
-      child: Text('اطلاعات این نسخه روی همین گوشی ذخیره می‌شود. برای استفاده هم‌زمان مدیر و بازیکنان در گوشی‌های مختلف، اتصال به سرور لازم است.'))),
-  ]);
+  Widget dashboard() => ListView(
+    padding: const EdgeInsets.all(16),
+    children: [
+      Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(22),
+          gradient: const LinearGradient(
+            begin: Alignment.topRight, end: Alignment.bottomLeft,
+            colors: [Color(0xFF07172D), Color(0xFF173B66)],
+          ),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Container(width: 54, height: 54,
+              decoration: const BoxDecoration(color: Color(0xFFFFCF32), shape: BoxShape.circle),
+              child: const Icon(Icons.sports_soccer, color: Color(0xFF0B2C58), size: 38)),
+            const SizedBox(width: 12),
+            const Expanded(child: Text('SEN SPORT', style: TextStyle(
+              color: Color(0xFFFFD02F), fontSize: 25, fontWeight: FontWeight.w900))),
+            Text(widget.isAdmin ? 'پنل مدیریت تیم' : 'پنل بازیکن',
+              style: const TextStyle(color: Colors.white70, fontSize: 12)),
+          ]),
+          const SizedBox(height: 22),
+          Text('سلام ' + widget.name, style: const TextStyle(
+            color: Colors.white, fontSize: 23, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          Text(widget.isAdmin ? 'مدیریت هوشمند بازیکنان و برنامه‌های باشگاه' : 'برنامه‌ها و گزارش‌های ورزشی شما',
+            style: const TextStyle(color: Color(0xFFB7C7DA), fontSize: 14)),
+          const SizedBox(height: 18),
+          const Row(children: [
+            Icon(Icons.emoji_events, color: Color(0xFFFFD02F), size: 30),
+            SizedBox(width: 10),
+            Expanded(child: Text('آینده از امروز ساخته می‌شود',
+              style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600))),
+          ]),
+        ]),
+      ),
+      const SizedBox(height: 22),
+      Text(widget.isAdmin ? 'امکانات مدیریت' : 'امکانات بازیکن',
+        style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 12),
+      GridView.builder(
+        shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
+        itemCount: items.length,
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 2, crossAxisSpacing: 12, mainAxisSpacing: 12, childAspectRatio: 1.48),
+        itemBuilder: (context, index) {
+          final item = items[index];
+          return Card(
+            elevation: 0, color: const Color(0xFF132846),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(17),
+              side: const BorderSide(color: Color(0xFF294565))),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(17),
+              onTap: () => setState(() => selected = item['title'] as String),
+              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Icon(item['icon'] as IconData, color: const Color(0xFFFFCF32), size: 31),
+                const SizedBox(height: 10),
+                Text(item['title'] as String, textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13)),
+              ]),
+            ),
+          );
+        },
+      ),
+      if (widget.isAdmin) Card(child: ListTile(
+        leading: const Icon(Icons.manage_accounts, color: Color(0xFF087FE5)),
+        title: const Text('مدیریت حساب بازیکنان'),
+        subtitle: const Text('افزودن، ویرایش و تغییر رمز حساب‌ها'),
+        trailing: const Icon(Icons.chevron_left), onTap: managePlayers,
+      )),
+      const SizedBox(height: 10),
+      const Text('اطلاعات این نسخه هنوز روی همین دستگاه ذخیره می‌شود؛ برای تبادل بین گوشی‌ها، سرور آنلاین باید راه‌اندازی شود.',
+        style: TextStyle(color: Colors.grey, fontSize: 12)),
+    ],
+  );
 
-  Widget module(String key) => Column(children: [
-    Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      child: Row(children: [
-        Expanded(child: Text(key, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
-        if (widget.isAdmin) FilledButton.icon(onPressed: () => addItem(key),
-          icon: const Icon(Icons.add), label: const Text('ثبت جدید')),
-      ])),
-    Expanded(child: LocalData.data[key]!.isEmpty
-      ? const Center(child: Text('هنوز اطلاعاتی ثبت نشده است.'))
-      : ListView.builder(itemCount: LocalData.data[key]!.length, itemBuilder: (ctx, i) => Card(
-        child: ListTile(leading: Icon(icons[keys.indexOf(key)], color: green),
-          title: Text(LocalData.data[key]![i]),
-          trailing: widget.isAdmin ? IconButton(icon: const Icon(Icons.delete_outline), onPressed: () {
-            setState(() => LocalData.data[key]!.removeAt(i)); LocalData.save(key);
-          }) : null,
-        )))),
-  ]);
+  Widget module(String key) {
+    final item = items.firstWhere((e) => e['title'] == key, orElse: () => {'icon':Icons.folder});
+    final icon = item['icon'] as IconData;
+    return Column(children: [
+      Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+        child: Row(children: [
+          Expanded(child: Text(key, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
+          if (widget.isAdmin) FilledButton.icon(
+            onPressed: () => addItem(key), icon: const Icon(Icons.add), label: const Text('ثبت جدید')),
+        ]),
+      ),
+      Expanded(child: LocalData.data[key]!.isEmpty
+        ? const Center(child: Text('هنوز اطلاعاتی ثبت نشده است.'))
+        : ListView.builder(
+          itemCount: LocalData.data[key]!.length,
+          itemBuilder: (ctx, i) => Card(
+            margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+            child: ListTile(
+              leading: Icon(icon, color: const Color(0xFF087FE5)),
+              title: Text(LocalData.data[key]![i]),
+              trailing: widget.isAdmin ? IconButton(
+                icon: const Icon(Icons.delete_outline),
+                onPressed: () {
+                  setState(() => LocalData.data[key]!.removeAt(i));
+                  LocalData.save(key);
+                },
+              ) : null,
+            ),
+          ),
+        ),
+      ),
+    ]);
+  }
 
   @override
   Widget build(BuildContext context) {
-    final body = selected == 0 ? dashboard() : module(keys[selected]);
+    final isHome = selected == 'خانه';
     return Directionality(textDirection: TextDirection.rtl, child: Scaffold(
-      appBar: AppBar(backgroundColor: navy, foregroundColor: Colors.white,
-        title: Text('SenSport • ${widget.isAdmin ? 'مدیر' : 'بازیکن'}'),
+      backgroundColor: const Color(0xFFF3F6FA),
+      appBar: AppBar(
+        backgroundColor: const Color(0xFF091A31), foregroundColor: Colors.white,
+        title: const Text('SEN SPORT'),
         actions: [
-          if (widget.isAdmin) IconButton(tooltip: 'مدیریت بازیکنان',
-            onPressed: managePlayers, icon: const Icon(Icons.people)),
-          IconButton(tooltip: 'خروج', onPressed: () => Navigator.pushReplacement(context,
-            MaterialPageRoute(builder: (_) => const LoginPage())), icon: const Icon(Icons.logout)),
-        ]),
-      body: body,
-      bottomNavigationBar: NavigationBar(selectedIndex: selected < 4 ? selected : 0,
-        onDestinationSelected: (v) => setState(() => selected = v),
+          if (widget.isAdmin) IconButton(
+            tooltip: 'مدیریت بازیکنان', onPressed: managePlayers, icon: const Icon(Icons.people)),
+          IconButton(
+            tooltip: 'خانه', onPressed: () => setState(() => selected = 'خانه'),
+            icon: const Icon(Icons.home_outlined)),
+          IconButton(
+            tooltip: 'خروج', onPressed: () => Navigator.pushReplacement(context,
+              MaterialPageRoute(builder: (_) => const LoginPage())),
+            icon: const Icon(Icons.logout)),
+        ],
+      ),
+      body: isHome ? dashboard() : module(selected),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: 0,
+        onDestinationSelected: (index) {
+          if (index == 0) setState(() => selected = 'خانه');
+          if (index == 1 && items.isNotEmpty) setState(() => selected = items[0]['title'] as String);
+          if (index == 2 && items.length > 1) setState(() => selected = items[1]['title'] as String);
+        },
         destinations: const [
           NavigationDestination(icon: Icon(Icons.home), label: 'خانه'),
-          NavigationDestination(icon: Icon(Icons.calendar_month), label: 'تمرین'),
-          NavigationDestination(icon: Icon(Icons.fact_check), label: 'حضور'),
-          NavigationDestination(icon: Icon(Icons.receipt), label: 'مالی'),
-        ]),
+          NavigationDestination(icon: Icon(Icons.dashboard_customize), label: 'امکانات'),
+          NavigationDestination(icon: Icon(Icons.calendar_month), label: 'برنامه'),
+        ],
+      ),
     ));
   }
 }
